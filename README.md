@@ -1,482 +1,373 @@
-SOFTWARE DESIGN DOCUMENT 
-
-1. Domain Model
-1.1 Core Domains
-The system is divided into the following logical domains:
-Lead & Ingestion Domain
-Customer Domain (Account & Contact)
-Opportunity Domain
-Product & Pricing Domain
-Quote & CPQ Domain
-Contract Domain
-Invoice & Billing Domain
-User & Access Control Domain
-Metadata & Configuration Domain
-Automation & Workflow Domain
-Integration Domain
-Document Management Domain
-Audit & Activity Domain
-1.2 Domain Relationships
-Lead → Account, Contact, Opportunity (conversion)
-Account → Contacts, Opportunities, Contracts, Invoices
-Opportunity → Quotes → QuoteLineItems
-Quote (Ordered) → Contract → ContractLineItems
-Contract → Invoice → InvoiceLineItems
-Product → Pricebook → PricebookEntry → QuoteLineItem
-
-2. Bounded Contexts / Modules
-Each domain is implemented as a module (within modular monolith):
-Module
-Responsibility
-lead-service
-ingestion, enrichment, conversion
-account-service
-account + hierarchy
-contact-service
-contact management
-opportunity-service
-pipeline + stages
-product-service
-product + bundle
-pricing-service
-pricebook + price logic
-quote-service
-CPQ logic
-contract-service
-contract creation
-invoice-service
-invoice generation
-metadata-service
-dynamic fields, layouts
-automation-service
-triggers, flows
-integration-service
-connectors
-document-service
-file storage
-auth-service
-user + profile
-audit-service
-tracking
-
-
-3. Detailed Object Model
-3.1 Common System Fields (All Objects)
-Field
-Type
-Notes
-id
-UUID
-primary key
-name
-string
-display
-createdDate
-timestamp
-system
-createdBy
-userId
-system
-lastModifiedDate
-timestamp
-system
-lastModifiedBy
-userId
-system
-ownerId
-userId
-optional
-status
-enum
-lifecycle
-tenantId
-UUID
-multi-tenancy
-version
-int
-optimistic locking
-
-
-4. Field Definitions (Key Objects)
-4.1 Lead
-Field
-Type
-Required
-Notes
-firstName
-string
-no
-
-
-lastName
-string
-yes
-
-
-email
-string
-no
-
-
-company
-string
-yes
-
-
-status
-enum
-yes
-New/Qualified
-source
-string
-no
-
-
-enrichmentStatus
-enum
-no
-
-
-dedupeScore
-decimal
-no
-
-
-externalId
-string
-no
-
-
-customAttributes
-JSON
-no
-extensible
-
-
-4.2 Account
-Field
-Type
-accountName
-string
-billingAddress
-JSON
-shippingAddress
-JSON
-parentAccountId
-UUID
-type
-enum
-billingEmail
-string
-
-
-4.3 Contact
-Field
-Type
-firstName
-string
-lastName
-string
-email
-string
-phone
-string
-accountId
-UUID
-isPrimary
-boolean
-
-
-4.4 Opportunity
-Field
-Type
-accountId
-UUID
-contactId
-UUID
-stage
-enum
-type
-enum
-amount
-decimal
-paymentTerms
-enum
-autoRenewal
-boolean
-closeDate
-date
-
-
-4.5 Product
-Field
-Type
-productName
-string
-productType
-enum
-pricingModel
-enum
-unitType
-enum
-isBundle
-boolean
-
-
-4.6 PricebookEntry
-Field
-Type
-productId
-UUID
-pricebookId
-UUID
-currency
-string
-unitPrice
-decimal
-effectiveFrom
-date
-effectiveTo
-date
-
-
-4.7 Quote
-Field
-Type
-opportunityId
-UUID
-isOrdered
-boolean
-termMonths
-int
-startDate
-date
-totalAmount
-decimal
-
-
-4.8 QuoteLineItem
-Field
-Type
-quoteId
-UUID
-productId
-UUID
-units
-int
-unitType
-enum
-listPrice
-decimal
-offeredPrice
-decimal
-discountPercent
-decimal
-discountAmount
-decimal
-totalPrice
-decimal
-
-
-4.9 Contract
-Field
-Type
-accountId
-UUID
-opportunityId
-UUID
-startDate
-date
-endDate
-date
-totalAmount
-decimal
-
-
-4.10 Invoice
-Field
-Type
-contractId
-UUID
-invoiceDate
-date
-totalAmount
-decimal
-currency
-string
-paymentMethod
-string
-
-
-5. Relationships and Cardinality
-Account → Contacts (1:N)
-Account → Opportunities (1:N)
-Opportunity → Quotes (1:N)
-Quote → QuoteLineItems (1:N)
-Contract → ContractLineItems (1:N)
-Contract → Invoice (1:N)
-
-6. Validation Rules
-Examples:
-Opportunity cannot move to Closed Won without ordered Quote
-Quote must have ≥ 1 QuoteLineItem
-Contract must have startDate < endDate
-Discount cannot exceed configurable threshold
-Email must be valid format
-
-7. State Machines / Lifecycle
-7.1 Opportunity Stages
-New → Qualified → Proposal → Negotiation → Closed Won / Lost
-7.2 Quote
-Draft → Proposed → Approved → Ordered
-7.3 Contract
-Draft → Active → Expired → Terminated
-7.4 Invoice
-Draft → Generated → Sent → Paid
-
-8. Automation Engine Design
-8.1 Structure
-Trigger → Condition → Action → Execution
-
-8.2 Execution Types
-Sync (validation, defaulting)
-Async (notifications, contract creation)
-8.3 Example
-Event: Opportunity Closed Won
-Action:
-Create Contract
-Create ContractLineItems
-Trigger Invoice workflow
-
-9. Metadata Model Design
-9.1 Entities
-ObjectDefinition
-FieldDefinition
-LayoutDefinition
-ValidationRule
-FieldPermission
-9.2 Storage
-DynamoDB (JSON-based schema)
-
-10. API Specification Outline
-10.1 CRUD APIs
-GET /accounts
-POST /accounts
-GET /accounts/{id}
-PUT /accounts/{id}
-DELETE /accounts/{id}
-
-10.2 Special APIs
-POST /leads/ingest
-POST /leads/{id}/convert
-POST /opportunities/{id}/close
-POST /quotes/{id}/order
-POST /contracts/generate
-POST /invoices/generate
-
-
-11. UI Page / Component Design
-Pages
-List Page
-Detail Page
-CPQ Editor
-Admin Console
-Components
-DataTable
-DynamicForm
-RelatedList
-QuoteGrid
-
-12. CPQ Editor Detailed Design
-Flow
-Product Selection
-Quote Builder
-Save/Cancel/Edit
-Pricing Calculation
-TotalPrice = (ListPrice - Discount) * Units * Term
-
-State
-SelectedProducts
-PricingState
-DraftQuote
-
-13. Pricing Engine Design
-Inputs
-Product
-PricebookEntry
-Units
-Term
-Discounts
-Output
-ListPrice
-FinalPrice
-
-14. Lead Ingestion Pipeline
-Flow
-API → Mapping → Validation → Deduplication → Store → Event
-
-15. Lead Conversion Design
-Lead → Account + Contact + Opportunity
-Mapping driven by DataMapping config
-
-16. Opportunity → Contract Automation
-Trigger:
-IF stage = Closed Won AND orderedQuote exists
-
-Actions:
-Create Contract
-Copy fields
-Create ContractLineItems
-
-17. Invoice Generation Design
-Trigger:
-Contract Start Date
-Flow:
-Create Invoice
-Create LineItems
-Generate PDF
-Send Email
-
-18. Authorization Design
-Profile → Object → Field permissions
-Backend enforcement
-UI conditional rendering
-
-19. Error Handling Patterns
-Retry (SQS)
-Dead Letter Queue
-Idempotency keys
-Transaction rollback
-
-20. Audit Model
-Track:
-Field changes
-User actions
-Automation execution
-
-21. Logging & Observability
-Structured logs
-Metrics (API latency, errors)
-Distributed tracing
-
-22. Test Strategy
-Unit tests
-Integration tests
-API tests
-UI tests
-
-23. Deployment Model
-Dockerized services
-ECS Fargate
-CI/CD pipeline
-Blue/green deployment
-
-Summary
-This design provides:
-scalable architecture
-flexible metadata-driven model
-strong domain separation
-event-driven workflows
-enterprise-grade extensibility
 
+
+PRODUCT REQUIREMENTS DOCUMENT
+Revenue Operations Platform
+
+1. Product Overview
+1.1 Purpose
+This product is a cloud-based platform designed to manage the full customer lifecycle—from prospect acquisition to invoicing—within a single unified system.
+It enables organizations to:
+capture and enrich prospective customer data,
+manage accounts and relationships,
+track and close revenue opportunities,
+configure products and pricing,
+generate quotes,
+automate contract creation,
+generate invoices,
+control access and workflows through configurable rules.
+1.2 Problem Statement
+Most organizations struggle with:
+fragmented tools for leads, sales, pricing, and billing,
+rigid systems that cannot adapt to evolving business models,
+manual effort in quoting, contracting, and invoicing,
+lack of transparency across the revenue lifecycle.
+1.3 Solution Summary
+This product provides:
+a unified data model for customers and revenue processes,
+a configurable platform that adapts without heavy engineering,
+automation of key business workflows,
+scalability for high-volume data ingestion,
+extensibility to support future AI-driven capabilities.
+
+2. Product Vision
+To build a flexible, scalable, and intelligent platform that serves as the central operating system for customer lifecycle and revenue management.
+The platform should evolve with business needs—supporting new data attributes, pricing models, workflows, and integrations without requiring major redesign.
+
+3. Goals & Success Metrics
+3.1 Business Goals
+Reduce manual effort in sales and commercial operations
+Improve speed and accuracy of quoting and contracting
+Enable rapid onboarding of new data sources
+Provide full visibility into pipeline and revenue lifecycle
+Allow business teams to configure the system without engineering dependency
+3.2 Success Metrics
+Area
+Metric
+Lead Processing
+Time to ingest and qualify leads
+Conversion
+Lead → Opportunity conversion rate
+Sales Efficiency
+Time to create and finalize quotes
+Accuracy
+Error rate in contracts and invoices
+Automation
+% of workflows automated
+Adoption
+Active users and feature usage
+Extensibility
+Time to add new fields or workflows
+
+
+4. Target Users
+Primary Users
+Sales Representatives
+Sales Managers
+Revenue / Business Operations Teams
+Secondary Users
+Finance / Billing Teams
+Product & Pricing Managers
+Integration / Data Teams
+System Administrators
+
+5. Core Capabilities
+
+5.1 Lead Management
+Description
+Capture and manage prospective customer data from multiple sources.
+Key Features
+High-volume lead ingestion (10,000+ per day)
+Support for real-time and batch data sources
+Configurable data transformation and mapping
+Deduplication and enrichment tracking
+Ability to evolve lead attributes over time
+Integration with external data sources for enrichment
+Business Value
+Faster onboarding of prospects
+Improved data quality and completeness
+Better targeting and prioritization
+
+5.2 Account & Contact Management
+Description
+Manage customer organizations and associated individuals.
+Key Features
+Hierarchical account structures
+Billing and shipping address management
+Multiple contacts per account
+Role-based contacts with a primary contact
+Support for partners, agents, and market entities
+Business Value
+Structured customer data
+Improved relationship management
+Better visibility into organizational hierarchies
+
+5.3 Opportunity Management
+Description
+Track revenue opportunities from creation to closure.
+Key Features
+Stage-based lifecycle tracking
+Stage-specific data requirements
+Support for multiple opportunity types (new, renewal, upgrade, etc.)
+Payment terms and pricing fields
+Linkage to account, contact, quotes, and contracts
+Document integration (e.g., signed agreements)
+Business Value
+Improved pipeline visibility
+Standardized sales process
+Better forecasting and tracking
+
+5.4 Product & Pricing Configuration
+Description
+Define products and flexible pricing models.
+Key Features
+Multiple pricing models (e.g., usage-based, seat-based, hybrid)
+Product categorization (base, add-on, bundle)
+Support for product combinations and bundles
+Configurable unit types (credits, seats, hours, etc.)
+Future-proof extensibility for new pricing models
+Business Value
+Supports complex and evolving pricing strategies
+Enables faster product launches
+Reduces pricing errors
+
+5.5 Pricebooks
+Description
+Define pricing variations based on business context.
+Key Features
+Multiple pricing catalogs based on region, market, or segment
+Multi-currency support
+Effective date-based pricing
+Configurable pricing parameters
+Business Value
+Enables localized and segment-based pricing
+Supports global operations
+
+5.6 Quotes & Quote Management
+Description
+Create and manage commercial offers for customers.
+Key Features
+Multiple quotes per opportunity
+Product selection interface
+Editable pricing, units, and discounts
+Automatic price calculations
+Ability to designate one “final” quote
+Total amount derived from line items
+Business Value
+Faster quote creation
+Increased pricing accuracy
+Better deal flexibility
+
+5.7 CPQ Editor (Quote Builder)
+Description
+Interactive interface for building quotes.
+Key Features
+Product selection screen grouped by product type
+Quote editing screen with pricing calculations
+Real-time updates for totals and discounts
+Save, edit, and cancel workflows
+Default values based on opportunity type
+Business Value
+Improved user experience for sales teams
+Reduced errors in pricing
+Faster deal turnaround
+
+5.8 Contract Management
+Description
+Automatically generate contracts from finalized deals.
+Key Features
+Automatic contract creation upon deal closure
+Contract line items derived from quote
+Configurable field mapping from source records
+Start and end date tracking
+Document storage and linkage
+Business Value
+Eliminates manual contract creation
+Ensures consistency between quote and contract
+Improves auditability
+
+5.9 Renewal Management
+Description
+Automatically prepare future opportunities for renewable business.
+Key Features
+Auto-renewal flag on opportunities
+Automatic creation of renewal opportunities and quotes
+Linkage to previous contract
+Configurable renewal timing logic
+Business Value
+Ensures no missed renewals
+Improves revenue continuity
+
+5.10 Invoice Generation
+Description
+Generate billing records from contracts.
+Key Features
+Automatic invoice creation on contract start date
+Itemized invoice breakdown
+PDF generation and download
+Email delivery to billing contact
+Payment method tracking
+Business Value
+Streamlines billing process
+Reduces manual effort
+Improves billing accuracy
+
+5.11 User & Access Control
+Description
+Manage users and control access to data.
+Key Features
+User profiles defining permissions
+Field-level access control (read/write)
+Object-level access control
+Configurable permissions via UI
+Business Value
+Secure data access
+Compliance with internal policies
+Controlled data visibility
+
+5.12 Automation Engine
+Description
+Configurable system for automating workflows.
+Key Features
+Trigger-based automation on data changes
+Configurable conditions and actions
+Support for synchronous and asynchronous execution
+Error handling and retry mechanisms
+Business Value
+Reduces manual work
+Ensures consistent process execution
+Enables scalable operations
+
+6. Key Processes
+6.1 Lead Ingestion
+Data received via APIs or batch uploads
+Mapped and transformed using configuration
+Validated, deduplicated, and stored
+6.2 Lead Conversion
+Converts lead into account, contact, and opportunity
+Uses configurable field mapping
+Can be manual or automated
+6.3 Opportunity to Contract
+Upon successful deal closure:
+Contract created automatically
+Contract line items generated
+Renewal opportunity created if applicable
+6.4 Invoice Generation
+Triggered on contract start date
+Invoice created and sent automatically
+
+7. User Experience
+7.1 Navigation
+Tab-based navigation for major objects:
+Leads, Accounts, Opportunities, Contacts, Contracts
+7.2 List Views
+Tabular display
+Clickable record IDs
+Sorting and filtering
+7.3 Record Detail Pages
+Separate tabs for:
+Details
+Related data
+Editable fields (except system fields)
+Linked navigation between related records
+7.4 Quote Editor
+Guided product selection
+Editable pricing interface
+Real-time calculations
+Clear save/cancel flows
+
+8. Extensibility
+Requirements
+Add new fields without schema redesign
+Configure workflows and mappings via UI
+Support evolving business requirements
+Separate core fields from configurable attributes
+Business Impact
+Faster adaptation to market changes
+Reduced engineering dependency
+Lower long-term maintenance cost
+
+9. AI & Future Enhancements
+Planned Capabilities
+Lead scoring and prioritization
+Data enrichment and summarization
+Pricing recommendations
+Anomaly detection
+Renewal prediction
+Design Principle
+AI should enhance—not replace—core workflows, and must be optional, explainable, and auditable.
+
+10. Security & Compliance
+Key Requirements
+Secure authentication and authorization
+Field-level and object-level access control
+Data encryption (in transit and at rest)
+Audit logging of key actions
+Tenant-level data isolation
+Compliance with data privacy standards
+
+11. Non-Functional Requirements
+Performance
+Fast UI response times
+Real-time or near real-time calculations
+Scalability
+Handle large volumes of leads and transactions
+Support growth in users and data
+Reliability
+Robust automation and retry mechanisms
+Minimal downtime
+Cost Efficiency
+Optimize storage and compute usage
+Use scalable cloud infrastructure
+Maintainability
+Modular architecture
+Clear separation of concerns
+
+12. MVP Scope
+Included
+Lead ingestion and conversion
+Account, contact, opportunity management
+Product and pricing configuration (basic)
+Quote creation and selection
+Contract generation
+Invoice generation (basic)
+User and profile management
+Basic automation framework
+Excluded (Later Phases)
+Advanced analytics and dashboards
+Complex approval workflows
+Advanced billing features
+Deep AI capabilities
+External ERP integrations
+
+13. Risks
+Complexity of pricing models
+Over-configurability impacting usability
+Integration dependencies
+Data quality challenges
+Automation failures without proper monitoring
+
+14. Open Questions
+What approval workflows are required?
+What integrations are mandatory at launch?
+What compliance requirements apply to invoices?
+How complex should pricing models be in MVP?
+What level of reporting is required initially?
+
+15. Acceptance Criteria (High-Level)
+Leads can be ingested, stored, and converted
+Users can manage accounts, contacts, and opportunities
+Quotes can be created, edited, and finalized
+Contracts are generated automatically on deal closure
+Invoices are generated and delivered correctly
+Users have appropriate access control
+Admins can configure fields and workflows without code
+
+16. Next Steps
+Validate PRD with stakeholders
+Finalize MVP scope and priorities
+Move to Architecture Design phase
+Define detailed data model and APIs
+Begin implementation planning
+
+.
 
